@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AX본부 주간보고 자동화</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #ffffff; --bg2: #f7f7f5; --bg3: #f0efe9;
+  --text: #1a1a1a; --text2: #6b6b6b; --text3: #999;
+  --border: rgba(0,0,0,0.1); --border2: rgba(0,0,0,0.18);
+  --radius: 8px; --radius-lg: 12px;
+  --green: #0F6E56; --green-bg: #E1F5EE;
+  --blue: #185FA5; --blue-bg: #E6F1FB;
+  --amber: #854F0B; --amber-bg: #FAEEDA;
+  --purple: #533AB7; --purple-bg: #EEEDFE;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1a1a1a; --bg2: #222; --bg3: #2a2a2a;
+    --text: #e8e8e8; --text2: #aaa; --text3: #666;
+    --border: rgba(255,255,255,0.1); --border2: rgba(255,255,255,0.18);
+  }
+}
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg3); color: var(--text); min-height: 100vh; }
+.app { max-width: 860px; margin: 0 auto; padding: 24px 16px; }
+h1 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+.subtitle { font-size: 13px; color: var(--text2); margin-bottom: 24px; }
+
+/* 드롭존 */
+.dropzone {
+  border: 1.5px dashed var(--border2); border-radius: var(--radius-lg);
+  padding: 48px 24px; text-align: center; cursor: pointer;
+  background: var(--bg); transition: background 0.15s;
+}
+.dropzone:hover, .dropzone.drag { background: var(--bg2); }
+.dropzone-icon { font-size: 40px; margin-bottom: 12px; }
+.dropzone-title { font-size: 15px; font-weight: 500; margin-bottom: 6px; }
+.dropzone-sub { font-size: 13px; color: var(--text2); }
+
+/* 메트릭 카드 */
+.metrics { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; margin-bottom: 20px; }
+@media(max-width:600px){ .metrics { grid-template-columns: repeat(2,1fr); } }
+.metric { background: var(--bg2); border-radius: var(--radius); padding: 12px; }
+.metric-label { font-size: 11px; color: var(--text2); margin-bottom: 4px; }
+.metric-value { font-size: 18px; font-weight: 600; }
+
+/* 헤더 */
+.report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+.report-title { font-size: 20px; font-weight: 600; }
+.report-file { font-size: 12px; color: var(--text3); margin-top: 2px; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* 버튼 */
+button { background: var(--bg); border: 0.5px solid var(--border2); border-radius: var(--radius); padding: 7px 16px; cursor: pointer; color: var(--text); font-size: 13px; font-family: inherit; transition: background 0.15s; }
+button:hover { background: var(--bg2); }
+.btn-primary { background: var(--text) !important; color: var(--bg) !important; border-color: var(--text) !important; font-weight: 500; }
+.btn-primary:hover { opacity: 0.85; }
+
+/* 탭 */
+.tabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 20px; overflow-x: auto; }
+.tab { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 10px 18px; font-size: 13px; background: transparent; color: var(--text2); white-space: nowrap; }
+.tab.active { border-bottom-color: var(--text); color: var(--text); font-weight: 500; }
+
+/* 섹션 */
+.section { margin-bottom: 28px; }
+.section-title { font-size: 14px; font-weight: 500; padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+.section-title.lg { font-size: 15px; }
+
+/* Summary 아이템 */
+.summary-empty { font-size: 13px; color: var(--text3); font-style: italic; }
+.summary-list { padding-left: 20px; }
+.summary-list li { font-size: 13px; line-height: 1.75; margin-bottom: 8px; }
+.proj-tag { font-size: 11px; color: var(--text3); margin-right: 5px; }
+
+/* 사업 아이템 */
+.biz-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 0.5px solid var(--border); }
+.biz-left { display: flex; flex-direction: column; gap: 3px; align-items: center; min-width: 64px; }
+.biz-body { flex: 1; min-width: 0; }
+.biz-name { font-size: 13px; font-weight: 500; }
+.biz-sub { font-size: 13px; color: var(--text2); }
+.biz-meta { font-size: 11px; color: var(--text3); margin-left: 5px; }
+.biz-week { font-size: 12px; color: var(--text2); margin-top: 4px; line-height: 1.55; white-space: pre-wrap; }
+
+/* 뱃지 */
+.badge { font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.ptype { font-size: 10px; color: var(--text3); text-align: center; }
+
+/* 담당자 칩 */
+.mgr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
+.mgr-chip { font-size: 12px; padding: 5px 14px; border-radius: 20px; }
+.mgr-chip.active { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 500; }
+.mgr-chip:not(.active) { color: var(--text2); }
+.mgr-info { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.mgr-name { font-size: 17px; font-weight: 600; }
+.mgr-count { font-size: 12px; color: var(--text3); }
+.mgr-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* MM 카드 */
+.mm-card { background: var(--bg2); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 16px; }
+.mm-card-title { font-size: 11px; font-weight: 500; color: var(--text2); margin-bottom: 10px; letter-spacing: 0.03em; }
+.mm-row { padding: 6px 0; border-bottom: 0.5px solid var(--border); }
+.mm-row:last-child { border-bottom: none; }
+.mm-row-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.mm-row-task { font-size: 12px; color: var(--text2); margin-top: 3px; padding-left: 4px; }
+
+/* 섹션 라벨 */
+.sec-label { font-size: 12px; font-weight: 500; color: var(--text2); margin-bottom: 8px; margin-top: 4px; }
+
+/* 안내 */
+.hint { margin-top: 20px; padding: 12px 14px; border-radius: var(--radius); background: var(--bg2); font-size: 12px; color: var(--text2); line-height: 1.6; }
+
+/* 로딩 */
+.loading { text-align: center; padding: 48px; font-size: 14px; color: var(--text2); }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<input type="file" id="fi" accept=".xlsx" style="display:none">
+<script>
+const SC = {
+  "사업수행":  { color:"#0F6E56", bg:"#E1F5EE" },
+  "계약완료":  { color:"#0F6E56", bg:"#E1F5EE" },
+  "계약진행중":{ color:"#0F6E56", bg:"#E1F5EE" },
+  "계약진행":  { color:"#0F6E56", bg:"#E1F5EE" },
+  "납품완료":  { color:"#0F6E56", bg:"#E1F5EE" },
+  "사업제안":  { color:"#185FA5", bg:"#E6F1FB" },
+  "사업검토":  { color:"#854F0B", bg:"#FAEEDA" },
+  "사전영업":  { color:"#533AB7", bg:"#EEEDFE" },
+  "목표사업":  { color:"#533AB7", bg:"#EEEDFE" },
+};
+const SL = { "사업수행":"수행중","계약완료":"수행중","계약진행중":"수행중","계약진행":"수행중","납품완료":"수행중","사업제안":"제안중","사업검토":"검토중","사전영업":"영업중","목표사업":"영업중" };
+const LC = { "수행중":{color:"#0F6E56",bg:"#E1F5EE"},"제안중":{color:"#185FA5",bg:"#E6F1FB"},"검토중":{color:"#854F0B",bg:"#FAEEDA"},"영업중":{color:"#533AB7",bg:"#EEEDFE"} };
+const IGN = new Set(["사업종료","Closed","-"]);
+const SECTIONS = [
+  { key:"AX",          label:"AX 사업",          mgrCol:20, thisCol:22, dynWk:false },
+  { key:"Alan",        label:"Alan",             mgrCol:20, thisCol:22, dynWk:true  },
+  { key:"AI Studio",   label:"AI Studio",        mgrCol:20, thisCol:22, dynWk:false },
+  { key:"AI Dubbing",  label:"AI Dubbing",       mgrCol:20, thisCol:22, dynWk:false },
+  { key:"Interactive", label:"Perso Interactive",mgrCol:20, thisCol:22, dynWk:false },
+];
+
+let RD=null, TAB='summary', AMGR=null;
+
+function cv(v){ const s=String(v??'').trim(); return(s==='null'||s==='nan')?'':s; }
+function fmt(n){ if(!n||isNaN(Number(n)))return null; const v=Math.round(Number(n)/1e7)/10; return v>0?v+'억':null; }
+function badge(st){ const s=SC[st]; if(!s)return''; return`<span class="badge" style="background:${s.bg};color:${s.color}">${st}</span>`; }
+function getCellVal(ws,col,row){ const c=ws[col+row]; if(!c)return''; const v=String(c.v??'').trim(); return(v==='null'||v==='nan')?'':v; }
+
+function parseSummary(ws){
+  let hr=-1;
+  for(let r=1;r<=15;r++){ if(getCellVal(ws,'B',r)==='Category'){hr=r;break;} }
+  if(hr<0)return[{project:'',content:'특이사항 없음'}];
+  const items=[];
+  for(let r=hr+1;r<=hr+5;r++){
+    const b=getCellVal(ws,'B',r),c=getCellVal(ws,'C',r),d=getCellVal(ws,'D',r);
+    if(b.includes('※')||b==='Project Code')break;
+    if(d)items.push({project:c,content:d});
+  }
+  return items.length?items:[{project:'',content:'특이사항 없음'}];
+}
+
+function findHdr(raw){ for(let r=0;r<raw.length;r++){ const row=raw[r]||[]; if(cv(row[1])==='Project Code'&&cv(row[2])==='Project Type')return r; } return -1; }
+function findWkCols(raw,hr){
+  let lc=-1,tc=-1;
+  for(let r=hr+1;r<=Math.min(hr+4,raw.length-1);r++){
+    const row=raw[r]||[];
+    for(let c=17;c<row.length;c++){ const v=cv(row[c]); if(v==='지난주')lc=c; if(v==='금주'||v==='금주 내용')tc=c; }
+    if(lc>0&&tc>0)break;
+  }
+  return{lc:lc>0?lc:21,tc:tc>0?tc:22};
+}
+
+function parseItems(raw,sec){
+  const hr=findHdr(raw); if(hr<0)return[];
+  let tc=sec.thisCol, lc=tc-1;
+  if(sec.dynWk){ const f=findWkCols(raw,hr); lc=f.lc; tc=f.tc; }
+  const SKIP=new Set(['지난주','금주','금주 내용','사업 담당자']);
+  const items=[];
+  for(let r=hr+1;r<raw.length;r++){
+    const row=raw[r]||[];
+    const code=cv(row[1]),ptype=cv(row[2]).replace(/\n/g,' '),client=cv(row[3]).replace(/\n/g,' '),biz=cv(row[4]).replace(/\n/g,' ');
+    let status=cv(row[6]); const amount=row[9],mgr=cv(row[sec.mgrCol]).replace(/\n/g,'/');
+    let tw=cv(row[tc]); if(!tw){const lv=cv(row[lc]); if(lv&&!SKIP.has(lv))tw=lv;}
+    if(!client||!code)continue;
+    if(code.includes('소계')||code==='Project Code')continue;
+    if(IGN.has(status))continue;
+    if(!SC[status]){if(!tw)continue;status='사전영업';}
+    if(!tw)continue;
+    const mgrs=mgr?mgr.split('/').map(m=>m.trim()).filter(Boolean):[];
+    items.push({code,ptype,client,biz,status,amount,mgr,mgrs,tw});
+  }
+  return items;
+}
+
+function parseMgr(wb){
+  const ws=wb.Sheets['담당자업무현황']; if(!ws)return[];
+  const raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:null});
+  const res=[]; let cur='';
+  for(let r=1;r<raw.length;r++){
+    const row=raw[r]||[],c1=cv(row[1]),c2=cv(row[2]);
+    if(c1&&c2==='MM 합계'){cur=c1;continue;}
+    if(c2==='Project Code'||c1==='담당자')continue;
+    if(cur&&c2&&c2!=='MM 합계')
+      res.push({mgr:cur,code:c2,type:cv(row[3]),customer:cv(row[4]).replace(/\n/g,' '),project:cv(row[5]).replace(/\n/g,' '),category:cv(row[6]),status:cv(row[7]),mm:cv(row[8]),task:cv(row[9])});
+  }
+  return res;
+}
+
+function parseYearSummary(wb){
+  const ws=wb.Sheets['26년 요약']; if(!ws)return null;
+  const raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:null});
+  for(const row of raw){ const v=cv(row[1]); if(v.includes('W')&&v.includes('주'))return{weekLabel:v.replace(/\n/g,' '),target:row[3],expected:row[4],confirmed:row[5],revenue:row[6]}; }
+  return null;
+}
+
+function buildMgrMap(sections){
+  const map={};
+  for(const s of sections) for(const item of(s.items||[])) for(const m of item.mgrs){if(!map[m])map[m]=[];map[m].push({...item,sl:s.label});}
+  return map;
+}
+
+function notionText(){
+  const {sections:secs,summary:sum,mgrTasks:mt}=RD;
+  const wl=sum?sum.weekLabel:'주간보고';
+  let out=`# ${wl} 주간보고\n\n`;
+  if(sum){
+    out+=`## 수주 현황\n\n`;
+    if(fmt(sum.target))out+=`- 수주 목표: ${fmt(sum.target)}\n`;
+    if(fmt(sum.expected))out+=`- 예상 수주 (80%+): ${fmt(sum.expected)}\n`;
+    if(fmt(sum.confirmed))out+=`- 확정 수주: ${fmt(sum.confirmed)}\n`;
+    if(fmt(sum.revenue))out+=`- 26년 인식 매출: ${fmt(sum.revenue)}\n`;
+    out+='\n';
+  }
+  out+=`## Executive Summary\n\n`;
+  for(const s of secs){
+    out+=`### ${s.label}\n\n`;
+    const items=s.si||[{project:'',content:'특이사항 없음'}];
+    items.forEach((item,i)=>{
+      if(item.content==='특이사항 없음'){out+=`- 특이사항 없음\n`;return;}
+      out+=`${i+1}. ${item.project?`[${item.project}] `:''}${item.content}\n`;
+    });
+    out+='\n';
+  }
+  out+=`## 사업별 상세\n\n`;
+  for(const s of secs){
+    if(!(s.items||[]).length)continue;
+    out+=`### ${s.label}\n\n`;
+    for(const item of s.items){
+      out+=`- [${item.status}] (${item.ptype}) ${item.client} — ${item.biz}${fmt(item.amount)?` / 수주 ${fmt(item.amount)}`:''}${item.mgr?` / 담당: ${item.mgr}`:''}\n`;
+      item.tw.split(/\n/).forEach(l=>{if(l.trim())out+=`    - ${l.trim()}\n`;});
+    }
+    out+='\n';
+  }
+  out+=`## 담당자별 진행사항\n\n`;
+  const mm=buildMgrMap(secs);
+  for(const[mgr,items]of Object.entries(mm).sort()){
+    out+=`### ${mgr} (${items.length}건)\n\n`;
+    const bySec={};
+    for(const item of items){if(!bySec[item.sl])bySec[item.sl]=[];bySec[item.sl].push(item);}
+    for(const[sl,si]of Object.entries(bySec)){
+      out+=`**${sl}**\n\n`;
+      for(const item of si){
+        out+=`- [${item.status}] (${item.ptype}) ${item.client} — ${item.biz}${fmt(item.amount)?` / ${fmt(item.amount)}`:''}\n`;
+        if(item.tw)item.tw.split(/\n/).forEach(l=>{if(l.trim())out+=`    - ${l.trim()}\n`;});
+      }
+      out+='\n';
+    }
+  }
+  if(mt&&mt.length){
+    out+=`## MM 업무 현황\n\n`;
+    const bm={};
+    for(const t of mt){if(!bm[t.mgr])bm[t.mgr]=[];bm[t.mgr].push(t);}
+    for(const[mgr,tasks]of Object.entries(bm)){
+      out+=`### ${mgr}\n\n`;
+      for(const t of tasks){
+        out+=`- [${t.status||'-'}] ${t.customer} — ${t.project}${t.mm?` (MM: ${t.mm})`:''}\n`;
+        if(t.task)out+=`    - ${t.task}\n`;
+      }
+      out+='\n';
+    }
+  }
+  return out;
+}
+
+/* ── 렌더링 ── */
+function metric(label,value){
+  return`<div class="metric"><div class="metric-label">${label}</div><div class="metric-value">${fmt(value)||'-'}</div></div>`;
+}
+
+function renderSummary(secs){
+  return secs.map(s=>{
+    const items=s.si||[];
+    const empty=items.length===1&&items[0].content==='특이사항 없음';
+    return`<div class="section">
+      <div class="section-title">[${s.label}]</div>
+      ${empty?`<p class="summary-empty">특이사항 없음</p>`:`<ol class="summary-list">${items.map(item=>`<li><span class="proj-tag">${item.project?`[${item.project}]`:''}</span>${item.content}</li>`).join('')}</ol>`}
+    </div>`;
+  }).join('');
+}
+
+function renderDetail(secs){
+  const html=secs.map(s=>{
+    if(!(s.items||[]).length)return'';
+    return`<div class="section">
+      <div class="section-title lg">[${s.label}]</div>
+      ${s.items.map(item=>`<div class="biz-item">
+        <div class="biz-left">${badge(item.status)}<span class="ptype">${item.ptype}</span></div>
+        <div class="biz-body">
+          <span class="biz-name">${item.client}</span>
+          ${item.biz?`<span class="biz-sub"> — ${item.biz}</span>`:''}
+          ${fmt(item.amount)?`<span class="biz-meta">/ 수주 ${fmt(item.amount)}</span>`:''}
+          ${item.mgr?`<span class="biz-meta">/ 담당: ${item.mgr}</span>`:''}
+          <div class="biz-week">: ${item.tw}</div>
+        </div>
+      </div>`).join('')}
+    </div>`;
+  }).join('');
+  return html||`<p style="font-size:13px;color:var(--text2)">금주 수행 내용이 있는 항목이 없습니다.</p>`;
+}
+
+function renderMgr(secs){
+  const mm=buildMgrMap(secs);
+  const mgrs=Object.keys(mm).sort();
+  if(!mgrs.length)return`<p style="font-size:13px;color:var(--text2)">담당자 정보가 없습니다.</p>`;
+  if(!AMGR||!mm[AMGR])AMGR=mgrs[0];
+  const items=mm[AMGR]||[];
+  const lc={};
+  for(const item of items){const l=SL[item.status]||item.status;lc[l]=(lc[l]||0)+1;}
+  const chips=mgrs.map(m=>`<button class="mgr-chip${m===AMGR?' active':''}" onclick="setMgr('${m}')">${m} <span style="opacity:.6">${mm[m].length}</span></button>`).join('');
+  const lbadges=Object.entries(lc).map(([l,c])=>{const s=LC[l];return s?`<span class="badge" style="background:${s.bg};color:${s.color}">${l} ${c}</span>`:''}).join('');
+  const mt=(RD.mgrTasks||[]).filter(t=>t.mgr===AMGR);
+  let mmCard='';
+  if(mt.length){
+    mmCard=`<div class="mm-card"><div class="mm-card-title">MM 업무 현황</div>${mt.map(t=>{
+      const sc=SC[t.status];
+      const sb=sc?`<span class="badge" style="font-size:10px;padding:1px 6px;background:${sc.bg};color:${sc.color}">${t.status}</span>`:'';
+      return`<div class="mm-row"><div class="mm-row-top">${sb}<span style="font-size:12px;font-weight:500">${t.customer}</span><span style="font-size:12px;color:var(--text2)"> — ${t.project}</span>${t.mm?`<span style="font-size:11px;color:var(--text3)">MM ${t.mm}</span>`:''}</div>${t.task?`<div class="mm-row-task">• ${t.task}</div>`:''}</div>`;
+    }).join('')}</div>`;
+  }
+  const bySec={};
+  for(const item of items){if(!bySec[item.sl])bySec[item.sl]=[];bySec[item.sl].push(item);}
+  const secHtml=Object.entries(bySec).map(([sl,si])=>`<div class="section">
+    <div class="sec-label">${sl}</div>
+    ${si.map(item=>`<div class="biz-item">
+      <div class="biz-left">${badge(item.status)}<span class="ptype">${item.ptype}</span></div>
+      <div class="biz-body">
+        <span class="biz-name">${item.client}</span>
+        ${item.biz?`<span class="biz-sub"> — ${item.biz}</span>`:''}
+        ${fmt(item.amount)?`<span class="biz-meta">/ ${fmt(item.amount)}</span>`:''}
+        ${item.tw?`<div class="biz-week">${item.tw}</div>`:''}
+      </div>
+    </div>`).join('')}
+  </div>`).join('');
+  return`<div class="mgr-chips">${chips}</div>
+    <div class="mgr-info"><span class="mgr-name">${AMGR}</span><span class="mgr-count">총 ${items.length}건</span><div class="mgr-badges">${lbadges}</div></div>
+    ${mmCard}${secHtml}`;
+}
+
+function setTab(t){
+  TAB=t;
+  document.querySelectorAll('.tab').forEach(el=>el.classList.toggle('active',el.dataset.tab===t));
+  const cont=document.getElementById('tab-content');
+  if(t==='summary')cont.innerHTML=renderSummary(RD.sections);
+  else if(t==='detail')cont.innerHTML=renderDetail(RD.sections);
+  else cont.innerHTML=renderMgr(RD.sections);
+}
+window.setTab=setTab;
+window.setMgr=function(m){AMGR=m;document.getElementById('tab-content').innerHTML=renderMgr(RD.sections);};
+window.copyNotion=function(){
+  navigator.clipboard.writeText(notionText()).then(()=>{
+    const btn=document.getElementById('copy-btn');
+    btn.textContent='복사됨 ✓'; btn.disabled=true;
+    setTimeout(()=>{btn.textContent='노션에 붙여넣기 ↗';btn.disabled=false;},2000);
+  });
+};
+window.reset=function(){RD=null;AMGR=null;renderUpload();};
+
+function processFile(file){
+  if(!file||!file.name.endsWith('.xlsx')){alert('xlsx 파일만 지원합니다.');return;}
+  document.getElementById('app').innerHTML=`<div class="loading">파일 분석 중...</div>`;
+  const reader=new FileReader();
+  reader.onload=function(e){
+    try{
+      const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'});
+      const summary=parseYearSummary(wb);
+      const mgrTasks=parseMgr(wb);
+      const sections=SECTIONS.filter(s=>wb.SheetNames.includes(s.key)).map(s=>{
+        const ws=wb.Sheets[s.key];
+        const si=parseSummary(ws);
+        const raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:null});
+        const items=parseItems(raw,s);
+        return{...s,si,items};
+      });
+      RD={summary,sections,mgrTasks,fileName:file.name};
+      AMGR=null; renderReport();
+    }catch(err){
+      document.getElementById('app').innerHTML=`<p style="color:red;padding:24px">오류: ${err.message}</p>`;
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function renderReport(){
+  const{summary:sum,sections:secs,fileName}=RD;
+  const wl=sum?sum.weekLabel:'주간보고';
+  document.getElementById('app').innerHTML=`
+    <div class="report-header">
+      <div><div class="report-title">${wl} 주간보고</div><div class="report-file">${fileName}</div></div>
+      <div class="btns">
+        <button class="btn-primary" id="copy-btn" onclick="copyNotion()">노션에 붙여넣기 ↗</button>
+        <button onclick="reset()">새 파일</button>
+      </div>
+    </div>
+    ${sum?`<div class="metrics">${metric('수주 목표',sum.target)}${metric('예상 수주 (80%+)',sum.expected)}${metric('확정 수주',sum.confirmed)}${metric('26년 인식 매출',sum.revenue)}</div>`:''}
+    <div class="tabs">
+      <button class="tab active" data-tab="summary" onclick="setTab('summary')">Executive Summary</button>
+      <button class="tab" data-tab="detail" onclick="setTab('detail')">사업 상세</button>
+      <button class="tab" data-tab="mgr" onclick="setTab('mgr')">담당자별</button>
+    </div>
+    <div id="tab-content">${renderSummary(secs)}</div>
+    <div class="hint">복사 후 노션 페이지에서 <strong>Ctrl+V</strong> (Mac: <strong>Cmd+V</strong>) 로 붙여넣기 하세요.</div>`;
+}
+
+function renderUpload(){
+  document.getElementById('app').innerHTML=`
+    <h1>AX본부 주간보고 자동화</h1>
+    <p class="subtitle">엑셀 파일을 올리면 보고서를 자동으로 정리합니다</p>
+    <div class="dropzone" id="dz" onclick="document.getElementById('fi').click()"
+      ondragover="event.preventDefault();this.classList.add('drag')"
+      ondragleave="this.classList.remove('drag')"
+      ondrop="event.preventDefault();this.classList.remove('drag');processFile(event.dataTransfer.files[0])">
+      <div class="dropzone-icon">📋</div>
+      <div class="dropzone-title">파일을 드래그하거나 클릭하여 업로드</div>
+      <div class="dropzone-sub">15주차 이후 새 양식 파일을 지원합니다</div>
+    </div>`;
+}
+
+document.getElementById('fi').onchange=e=>processFile(e.target.files[0]);
+renderUpload();
+</script>
+</body>
+</html>
